@@ -23,6 +23,500 @@ End statements with a semicolon. Use single quotes for text values, and use
 `--` for a one-line comment. In a `SELECT`, the usual order is `SELECT`,
 `FROM`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, then a row limit.
 
+## SQL Roadmap
+
+The learning path follows the [roadmap.sh SQL roadmap](https://roadmap.sh/sql):
+
+### Foundations
+
+- Relational databases and RDBMS benefits and limitations
+- SQL and [SQL vs. NoSQL](https://roadmap.sh/sql)
+- Basic SQL syntax, keywords, data types, and operators
+- PostgreSQL basics
+
+### Core querying
+
+- `SELECT`, `FROM`, `WHERE`, `ORDER BY`, `GROUP BY`, and `HAVING`
+- `INSERT`, `UPDATE`, and `DELETE`
+- `INNER`, `LEFT`, `RIGHT`, `FULL OUTER`, `SELF`, and `CROSS` joins
+- Aggregate queries using `SUM`, `COUNT`, `AVG`, `MIN`, and `MAX`
+- Set-based query patterns and correlated subqueries
+
+### Data definition and constraints
+
+- Data Definition Language (DDL): `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`,
+  and `TRUNCATE TABLE`
+- Primary key, foreign key, unique, `NOT NULL`, and `CHECK` constraints
+- Views: create, modify, and drop
+- Indexes, index management, and query optimization
+
+### Functions and expressions
+
+- Numeric functions: `FLOOR`, `ABS`, `MOD`, `ROUND`, and `CEILING`
+- String functions: `CONCAT`, `LENGTH`, `SUBSTRING`, `REPLACE`, `UPPER`,
+  and `LOWER`
+- Conditional functions and expressions: `CASE`, `NULLIF`, and `COALESCE`
+- Date and time functions and types: `DATE`, `TIME`, `TIMESTAMP`, `DATEPART`,
+  and `DATEADD`
+
+### Subqueries and advanced SQL
+
+- Scalar, column, row, and table subqueries
+- Nested and correlated subqueries
+- Recursive queries and Common Table Expressions (CTEs)
+- Pivot and unpivot operations
+- Window functions: `row_number`, `rank`, `dense_rank`, `lead`, `lag`, and
+  `first_value`
+- Dynamic SQL
+
+### Administration and reliability
+
+- Transactions: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, and ACID properties
+- Transaction isolation levels
+- Data integrity, constraints, `GRANT` and `REVOKE`, and database security
+- Stored procedures and functions
+- Join optimization, selective projection, subquery reduction, query analysis,
+  and other query optimization techniques
+
+The repository's practical coverage begins with
+[database setup](#set-up-the-sample-database), continues through
+[DDL](#ddl-define-database-objects),
+[DML](#dml-insert-update-delete-and-read-rows),
+[SELECT and filtering](#select-filter-join-and-aggregate),
+[joins and aggregates](#group-by-having-and-aggregate-functions),
+[query patterns](#more-query-patterns),
+[transactions](#transactions-tcl-also-called-transaction-control),
+[indexes](#indexes),
+[views](#views), [triggers](#triggers), and
+[PostgreSQL complex data types](#postgresql-complex-data-types).
+
+### Roadmap examples using the seed data
+
+The examples below use `school.students`, `school.courses`,
+`school.departments`, `school.instructors`, `school.enrollments`, and
+`school.course_prerequisites` created by [`create_database.sql`](create_database.sql).
+
+#### Relational databases, SQL basics, data types, and operators
+
+```sql
+-- Text, numeric, date, and boolean data
+SELECT course_id, course_name, credits, published_on, is_active
+FROM school.courses
+WHERE credits >= 3
+  AND course_level IN ('beginner', 'intermediate')
+  AND published_on BETWEEN DATE '2015-01-01' AND DATE '2025-12-31';
+
+-- Arithmetic and comparison operators
+SELECT course_id, credits, credits * 10 AS total_points,
+       credits >= 4 AS is_heavy_course
+FROM school.courses
+WHERE course_id <= 20;
+```
+
+#### SELECT, filtering, sorting, and pagination
+
+```sql
+-- DISTINCT removes repeated country codes
+SELECT DISTINCT country_code
+FROM school.students
+ORDER BY country_code;
+
+SELECT student_id, first_name, last_name, city
+FROM school.students
+WHERE status = 'active'
+  AND country_code = 'US'
+  AND phone_number IS NOT NULL
+ORDER BY last_name, first_name
+OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY;
+```
+
+#### INSERT, UPDATE, and DELETE
+
+```sql
+BEGIN;
+
+INSERT INTO school.departments (department_name)
+VALUES ('Roadmap Example Department')
+RETURNING department_id, department_name;
+
+UPDATE school.students
+SET city = 'Vancouver'
+WHERE student_id = 1
+RETURNING student_id, city;
+
+DELETE FROM school.students
+WHERE student_id = 1
+RETURNING student_id;
+
+ROLLBACK;
+```
+
+The transaction rolls these changes back. Remove `ROLLBACK` and run `COMMIT`
+instead only when the changes should be kept.
+
+#### Join types
+
+```sql
+-- INNER JOIN
+SELECT s.student_id, c.course_name, e.grade
+FROM school.enrollments AS e
+JOIN school.students AS s ON s.student_id = e.student_id
+JOIN school.courses AS c ON c.course_id = e.course_id
+LIMIT 20;
+
+-- LEFT JOIN retains students with no enrollment
+SELECT s.student_id, e.course_id
+FROM school.students AS s
+LEFT JOIN school.enrollments AS e ON e.student_id = s.student_id
+WHERE e.course_id IS NULL
+LIMIT 20;
+
+-- RIGHT JOIN is useful only to preserve unmatched rows from the right input
+SELECT d.department_name, c.course_name
+FROM school.departments AS d
+RIGHT JOIN school.courses AS c ON c.department_id = d.department_id
+LIMIT 20;
+
+-- FULL OUTER JOIN
+SELECT d.department_name, c.course_name
+FROM school.departments AS d
+FULL OUTER JOIN school.courses AS c ON c.department_id = d.department_id
+LIMIT 20;
+
+-- CROSS JOIN
+SELECT d.department_name, c.course_name
+FROM school.departments AS d
+CROSS JOIN (VALUES ('beginner'), ('intermediate'), ('advanced')) AS levels(level)
+JOIN school.courses AS c
+  ON c.department_id = d.department_id
+ AND c.course_level = levels.level
+LIMIT 20;
+
+-- SELF JOIN
+SELECT c.course_name AS course,
+       prerequisite.course_name AS prerequisite
+FROM school.course_prerequisites AS cp
+JOIN school.courses AS c ON c.course_id = cp.course_id
+JOIN school.courses AS prerequisite
+  ON prerequisite.course_id = cp.prerequisite_course_id
+LIMIT 20;
+```
+
+#### Aggregate queries
+
+```sql
+SELECT c.course_id,
+       COUNT(*) AS enrollment_count,
+       COUNT(e.grade) AS graded_count,
+       SUM(e.grade) AS grade_sum,
+       AVG(e.grade) AS average_grade,
+       MIN(e.grade) AS lowest_grade,
+       MAX(e.grade) AS highest_grade
+FROM school.courses AS c
+JOIN school.enrollments AS e ON e.course_id = c.course_id
+GROUP BY c.course_id
+HAVING COUNT(*) >= 2
+ORDER BY average_grade DESC NULLS LAST
+LIMIT 20;
+```
+
+#### Set operations
+
+```sql
+-- UNION removes duplicate status values
+SELECT country_code
+FROM school.students
+WHERE status = 'active'
+UNION
+SELECT country_code
+FROM school.students
+WHERE status = 'inactive';
+
+-- INTERSECT returns countries present in both result sets
+SELECT country_code
+FROM school.students
+WHERE status = 'active'
+INTERSECT
+SELECT country_code
+FROM school.students
+WHERE status = 'suspended';
+
+-- EXCEPT removes suspended-country rows
+SELECT country_code
+FROM school.students
+WHERE status = 'active'
+EXCEPT
+SELECT country_code
+FROM school.students
+WHERE status = 'suspended';
+```
+
+#### DDL and constraints
+
+```sql
+CREATE TABLE IF NOT EXISTS school.student_notes (
+    note_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES school.students (student_id)
+        ON DELETE CASCADE,
+    note_text TEXT NOT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (student_id, note_text),
+    CHECK (btrim(note_text) <> '')
+);
+
+ALTER TABLE school.student_notes
+ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE school.student_notes
+DROP COLUMN IF EXISTS created_at;
+
+TRUNCATE TABLE school.student_notes;
+
+DROP TABLE IF EXISTS school.student_notes;
+```
+
+#### Numeric, string, and conditional functions
+
+```sql
+SELECT course_id,
+       FLOOR(credits / 2.0) AS floor_result,
+       ABS(credits - 4) AS distance_from_four,
+       MOD(credits, 2) AS remainder,
+       ROUND(credits::numeric, 1) AS rounded_credits,
+       CEILING(credits / 2.0) AS ceiling_result,
+       CONCAT(course_code, '-', course_name) AS course_label,
+       LENGTH(course_name) AS name_length,
+       SUBSTRING(course_name FROM 1 FOR 8) AS name_prefix,
+       REPLACE(course_name, 'Course', 'Class') AS replaced_name,
+       UPPER(course_name) AS upper_name
+FROM school.courses
+WHERE course_id <= 20;
+
+SELECT course_id, grade,
+       COALESCE(grade::text, 'Not graded') AS grade_text,
+       NULLIF(grade, 100) AS grade_without_perfect_score,
+       CASE
+           WHEN grade IS NULL THEN 'Pending'
+           WHEN grade >= 90 THEN 'A'
+           WHEN grade >= 80 THEN 'B'
+           ELSE 'Below B'
+       END AS grade_label
+FROM school.enrollments
+WHERE course_id = 1
+LIMIT 20;
+```
+
+PostgreSQL uses `EXTRACT(year FROM ...)` and `date_trunc` instead of the
+SQL Server-style `DATEPART` and `DATEADD` names:
+
+```sql
+SELECT student_id,
+       EXTRACT(year FROM enrolled_at) AS enrolled_year,
+       date_trunc('month', enrolled_at) AS enrolled_month,
+       enrolled_at + INTERVAL '30 days' AS follow_up_date
+FROM school.students
+WHERE student_id <= 20;
+```
+
+#### Subquery types
+
+```sql
+-- Scalar subquery: one value for the outer query
+SELECT course_id, grade,
+       (SELECT AVG(e2.grade) FROM school.enrollments AS e2) AS overall_average
+FROM school.enrollments
+WHERE course_id = 1
+LIMIT 20;
+
+-- Column subquery
+SELECT student_id
+FROM school.students
+WHERE student_id = ANY (
+    SELECT student_id
+    FROM school.enrollments
+    WHERE course_id = 1
+);
+
+-- Row subquery
+SELECT student_id, course_id, grade
+FROM school.enrollments
+WHERE (student_id, course_id) = (
+    SELECT student_id, course_id
+    FROM school.enrollments
+    ORDER BY student_id, course_id
+    LIMIT 1
+);
+
+-- Table subquery
+SELECT active_courses.course_name, active_courses.enrollment_count
+FROM (
+    SELECT c.course_name, COUNT(*) AS enrollment_count
+    FROM school.courses AS c
+    JOIN school.enrollments AS e ON e.course_id = c.course_id
+    GROUP BY c.course_name
+) AS active_courses
+ORDER BY active_courses.enrollment_count DESC
+LIMIT 20;
+
+-- Correlated subquery
+SELECT c.course_id, c.course_name,
+       (SELECT COUNT(*)
+        FROM school.enrollments AS e
+        WHERE e.course_id = c.course_id) AS enrollment_count
+FROM school.courses AS c
+LIMIT 20;
+```
+
+#### Recursive queries and CTEs
+
+```sql
+WITH RECURSIVE prerequisite_chain AS (
+    SELECT cp.course_id, cp.prerequisite_course_id, 1 AS depth
+    FROM school.course_prerequisites AS cp
+    WHERE cp.course_id = 3001
+
+    UNION ALL
+
+    SELECT cp.course_id, cp.prerequisite_course_id, pc.depth + 1
+    FROM prerequisite_chain AS pc
+    JOIN school.course_prerequisites AS cp
+      ON cp.course_id = pc.prerequisite_course_id
+)
+SELECT *
+FROM prerequisite_chain
+ORDER BY depth;
+```
+
+#### Pivot, unpivot, and window functions
+
+PostgreSQL can pivot with conditional aggregation and unpivot with `LATERAL`
+and `VALUES`:
+
+```sql
+-- Pivot
+SELECT country_code,
+       COUNT(*) FILTER (WHERE status = 'active') AS active_count,
+       COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count,
+       COUNT(*) FILTER (WHERE status = 'suspended') AS suspended_count
+FROM school.students
+GROUP BY country_code;
+
+-- Unpivot
+WITH status_counts AS (
+    SELECT country_code,
+           COUNT(*) FILTER (WHERE status = 'active') AS active_count,
+           COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count,
+           COUNT(*) FILTER (WHERE status = 'suspended') AS suspended_count
+    FROM school.students
+    GROUP BY country_code
+)
+SELECT country_code, status, student_count
+FROM status_counts
+CROSS JOIN LATERAL (
+    VALUES ('active', active_count),
+           ('inactive', inactive_count),
+           ('suspended', suspended_count)
+) AS counts(status, student_count);
+```
+
+Window functions keep all input rows and calculate values across a partition:
+
+```sql
+SELECT student_id, course_id, grade,
+       ROW_NUMBER() OVER (PARTITION BY course_id ORDER BY grade DESC NULLS LAST)
+           AS course_position,
+       RANK() OVER (PARTITION BY course_id ORDER BY grade DESC NULLS LAST),
+       DENSE_RANK() OVER (PARTITION BY course_id ORDER BY grade DESC NULLS LAST),
+       LAG(grade) OVER (PARTITION BY course_id ORDER BY student_id),
+       LEAD(grade) OVER (PARTITION BY course_id ORDER BY student_id),
+       FIRST_VALUE(grade) OVER (
+           PARTITION BY course_id
+           ORDER BY grade DESC NULLS LAST
+           ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+       ) AS highest_grade
+FROM school.enrollments
+WHERE course_id <= 3
+ORDER BY course_id, course_position;
+```
+
+#### Views, indexes, transactions, and dynamic SQL
+
+```sql
+CREATE OR REPLACE VIEW school.active_students AS
+SELECT student_id, first_name, last_name, city, country_code
+FROM school.students
+WHERE status = 'active';
+
+SELECT * FROM school.active_students LIMIT 20;
+
+CREATE INDEX IF NOT EXISTS students_status_country_idx
+ON school.students (status, country_code);
+
+EXPLAIN ANALYZE
+SELECT student_id
+FROM school.students
+WHERE status = 'active' AND country_code = 'US';
+```
+
+Use savepoints for nested rollback points:
+
+```sql
+BEGIN;
+
+UPDATE school.students SET city = 'Test City' WHERE student_id = 1;
+SAVEPOINT city_change;
+
+UPDATE school.students SET status = 'inactive' WHERE student_id = 1;
+ROLLBACK TO SAVEPOINT city_change;
+
+SELECT student_id, city, status
+FROM school.students
+WHERE student_id = 1;
+
+COMMIT;
+```
+
+`BEGIN` uses the database default isolation level unless an explicit level is
+requested, for example `BEGIN ISOLATION LEVEL REPEATABLE READ`.
+
+Dynamic SQL can execute a validated table or column choice inside a
+`DO` block:
+
+```sql
+DO $$
+DECLARE
+    student_count BIGINT;
+BEGIN
+    EXECUTE
+        'SELECT COUNT(*) FROM ' ||
+        format('%I.%I', 'school', 'students')
+    INTO student_count;
+    RAISE NOTICE 'student count: %', student_count;
+END;
+$$;
+```
+
+Use `format('%I')` or strict allowlists to avoid SQL injection. Never insert
+untrusted text directly into an `EXECUTE` string.
+
+#### Integrity, privileges, and database security
+
+```sql
+-- Create a reporting role and grant only read access
+CREATE ROLE data_analyst LOGIN;
+GRANT USAGE ON SCHEMA school TO data_analyst;
+GRANT SELECT ON school.active_students TO data_analyst;
+REVOKE SELECT ON school.students FROM data_analyst;
+
+-- Keep database structure and seed data owned by an administrator.
+-- Application roles should not receive DDL, ownership, or superuser privileges.
+```
+
+Security practices include validating inputs, using least-privilege roles,
+keeping secrets out of SQL and source files, parameterizing application
+queries, auditing privileged changes, and granting only the operations a
+role needs.
+
 ## Set up the sample database
 
 The [`create_database.sql`](create_database.sql) script creates the `learning_db`
@@ -516,30 +1010,67 @@ SELECT student_id FROM school.students WHERE status = 'suspended';
 
 ### Pivoting and unpivoting
 
-PostgreSQL does not have built-in `PIVOT` and `UNPIVOT` keywords. Conditional
-aggregation pivots row values into columns; `LATERAL ... VALUES` can turn
-those columns back into rows:
+Pivoting turns repeated values in one column into separate columns. Unpivoting
+does the reverse. Some databases provide `PIVOT` and `UNPIVOT` operators; SQL
+Server can express these operations as follows:
 
 ```sql
--- Pivot: one row per country, with status counts as columns
+-- SQL Server pivot syntax
+SELECT country_code, [active], [inactive], [suspended]
+FROM (
+    SELECT country_code, status
+    FROM school.students
+) AS student_statuses
+PIVOT (
+    COUNT(status)
+    FOR status IN ([active], [inactive], [suspended])
+) AS status_counts;
+
+-- SQL Server unpivot syntax
+WITH status_counts AS (
+    SELECT country_code,
+           COUNT(CASE WHEN status = 'active' THEN 1 END) AS active_count,
+           COUNT(CASE WHEN status = 'inactive' THEN 1 END) AS inactive_count,
+           COUNT(CASE WHEN status = 'suspended' THEN 1 END) AS suspended_count
+    FROM school.students
+    GROUP BY country_code
+)
+SELECT country_code, status, student_count
+FROM status_counts
+UNPIVOT (
+    student_count
+    FOR status IN (active_count, inactive_count, suspended_count)
+) AS unpivoted_counts;
+```
+
+PostgreSQL does not have built-in `PIVOT` and `UNPIVOT` keywords. Use
+conditional aggregation to pivot rows into columns, and `LATERAL ... VALUES`
+to unpivot those columns back into rows:
+
+```sql
+-- PostgreSQL pivot: one row per country, with status counts as columns
 SELECT country_code,
        COUNT(*) FILTER (WHERE status = 'active') AS active_count,
-       COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count
+       COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count,
+       COUNT(*) FILTER (WHERE status = 'suspended') AS suspended_count
 FROM school.students
 GROUP BY country_code;
 
--- Unpivot those counts back into (country, status, count) rows
+-- PostgreSQL unpivot: turn the three count columns into rows
 WITH status_counts AS (
     SELECT country_code,
            COUNT(*) FILTER (WHERE status = 'active') AS active_count,
-           COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count
+           COUNT(*) FILTER (WHERE status = 'inactive') AS inactive_count,
+           COUNT(*) FILTER (WHERE status = 'suspended') AS suspended_count
     FROM school.students
     GROUP BY country_code
 )
 SELECT country_code, status, student_count
 FROM status_counts
 CROSS JOIN LATERAL (
-    VALUES ('active', active_count), ('inactive', inactive_count)
+    VALUES ('active', active_count),
+           ('inactive', inactive_count),
+           ('suspended', suspended_count)
 ) AS counts(status, student_count);
 ```
 
